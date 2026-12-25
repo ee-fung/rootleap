@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rootleap</string>
+    <string name="label_device">设备</string>
+    <string name="label_kernel">内核</string>
+    <string name="label_manager">管理器</string>
+    <string name="kernel_unsupported_detail">支持的内核：%1$s。</string>
+    <string name="device_unsupported">这台设备不在支持范围内</string>
+    <string name="manager_missing">未找到可用管理器</string>
+    <string name="manager_not_installed">未安装 KernelSU Next</string>
+    <string name="manager_no_ksud">这个 KernelSU Next 版本不含 ksud</string>
+    <string name="action_check">运行检查</string>
+    <string name="state_failed_restart">失败：%1$s —— 重启手机可恢复干净状态</string>
+    <string name="state_previous_run">上一次执行还在手机上：重启手机可恢复干净状态</string>
+    <string name="state_check_done">检查结束：%1$s</string>
+    <string name="shizuku_missing">还没有 shell：请授予 Shizuku 权限或启动 Shizuku。</string>
+    <string name="shizuku_ready">shell 已就绪</string>
+    <string name="action_run">执行</string>
+    <string name="action_grant">请求授权</string>
+    <string name="action_shizuku">Shizuku</string>
+    <string name="confirm_title">获取临时 root？</string>
+    <string name="confirm_message">将通过内核漏洞提权，失败可能需要重启手机才能恢复。</string>
+    <string name="confirm_continue">继续</string>
+    <string name="confirm_cancel">取消</string>
+    <string name="state_running">执行中…</string>
+    <string name="state_root_ready">root 已就绪</string>
+    <string name="action_open_manager">打开管理器</string>
+    <string name="ui_subtitle">临时 root，不用重启</string>
+    <string name="ui_log_title">运行日志</string>
+</resources>

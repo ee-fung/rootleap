@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rootleap</string>
+    <string name="label_device">Device</string>
+    <string name="label_kernel">Kernel</string>
+    <string name="label_manager">Manager</string>
+    <string name="kernel_unsupported_detail">Supported kernels: %1$s.</string>
+    <string name="device_unsupported">This device is not supported</string>
+    <string name="manager_missing">No usable manager found</string>
+    <string name="manager_not_installed">KernelSU Next is not installed</string>
+    <string name="manager_no_ksud">This KernelSU Next build does not ship ksud</string>
+    <string name="action_check">Run check</string>
+    <string name="state_failed_restart">Failed: %1$s — reboot to get a clean state</string>
+    <string name="state_previous_run">An earlier run is still on the device: reboot to clear it</string>
+    <string name="state_check_done">Check finished: %1$s</string>
+    <string name="shizuku_missing">No shell yet: grant Shizuku access or start Shizuku.</string>
+    <string name="shizuku_ready">Shell ready</string>
+    <string name="action_run">Run</string>
+    <string name="action_grant">Grant access</string>
+    <string name="action_shizuku">Shizuku</string>
+    <string name="confirm_title">Get temporary root?</string>
+    <string name="confirm_message">This uses a kernel vulnerability and needs a reboot to clean up if it fails.</string>
+    <string name="confirm_continue">Continue</string>
+    <string name="confirm_cancel">Cancel</string>
+    <string name="state_running">Running…</string>
+    <string name="state_root_ready">Root ready</string>
+    <string name="action_open_manager">Open manager</string>
+    <string name="ui_subtitle">Temporary root, no reboot</string>
+    <string name="ui_log_title">Run log</string>
+</resources>

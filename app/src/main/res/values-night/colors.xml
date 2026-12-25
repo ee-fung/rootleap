@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#141412</color>
+    <color name="surface">#1E1E1C</color>
+    <color name="on_surface">#EDE7D9</color>
+    <color name="on_surface_variant">#A8A294</color>
+    <color name="accent">#D2971F</color>
+    <color name="on_accent">#1E1E1C</color>
+    <color name="outline">#33322E</color>
+    <color name="log_bg">#0F0F0E</color>
+    <color name="log_text">#D9D3C4</color>
+    <color name="log_label">#8C8676</color>
+</resources>
