@@ -4,26 +4,26 @@ plugins {
     id("com.android.application")
 }
 
-// The Android SDK and NDK live in system packages (pacman), so their paths come
-// from local.properties rather than from an environment variable.
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
 val ndkDir: String = localProperties.getProperty("ndk.dir") ?: "/opt/android-ndk"
-// The release keystore stays outside the repository; its path and passwords
-// come from local.properties, which is not committed.
 val releaseStore: String? = localProperties.getProperty("release.storeFile")
-if (releaseStore == null) {
-    logger.warn("release.storeFile is not in local.properties: the APK will be debug-signed")
-}
+val sdkDir: String? = localProperties.getProperty("sdk.dir")
+    ?: System.getenv("ANDROID_HOME")
+    ?: System.getenv("ANDROID_SDK_ROOT")
+val installedBuildTools: String? = sdkDir?.let { File(it, "build-tools") }
+    ?.listFiles()
+    ?.filter { it.isDirectory }
+    ?.maxOfOrNull { it.name }
 
 android {
     namespace = "com.eefung.rootleap"
     compileSdk = 34
-    // 34.0.0 is this project's AGP default and is not packaged by the AUR, so the
-    // installed build-tools are named explicitly.
-    buildToolsVersion = "37.0.0"
+    if (installedBuildTools != null) {
+        buildToolsVersion = installedBuildTools
+    }
 
     defaultConfig {
         applicationId = "com.eefung.rootleap"
@@ -47,10 +47,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // A debug-signed build is still installable, which is what a phone test
-            // needs; it must not be published, because a device that has it can
-            // never take an update signed with another key.
-            signingConfig = signingConfigs.getByName(if (releaseStore != null) "release" else "debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -68,9 +65,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// The exploit is one C file, so it is compiled by a plain clang invocation
-// instead of a CMake tree. The output lands in a generated assets directory, so
-// the APK always carries the binary built from the sources in this repository.
 val timerAssetDir = layout.buildDirectory.dir("generated/timerAssets")
 val timerIncludeDir = layout.buildDirectory.dir("generated/timerInclude")
 val ndkBin = File(ndkDir, "toolchains/llvm/prebuilt/linux-x86_64/bin/clang")
@@ -92,6 +86,7 @@ val buildTimerTasks = timerProfiles.map { (profile, header) ->
         dependsOn(prepareTargetHeader)
         val output = timerAssetDir.map { it.file("timer-$profile") }
         inputs.file("src/main/cpp/timer.c")
+        inputs.file("src/main/cpp/timer_probe.c")
         inputs.file("src/main/cpp/timer_probe.h")
         inputs.file(header)
         outputs.file(output)
@@ -110,6 +105,7 @@ val buildTimerTasks = timerProfiles.map { (profile, header) ->
             "-ffunction-sections",
             "-fdata-sections",
             "src/main/cpp/timer.c",
+            "src/main/cpp/timer_probe.c",
             "-o", output.get().asFile.path,
             "-Wl,--gc-sections",
             "-Wl,-s",
@@ -126,8 +122,6 @@ val buildTimer by tasks.registering {
     dependsOn(buildTimerTasks)
 }
 
-// The Apache-2.0 duties travel with the APK: the license copy and the notices
-// are packaged as assets, so whoever installs the build receives them.
 val copyLicenses by tasks.registering(Copy::class) {
     from(rootProject.file("LICENSE")) { rename { "LICENSE.txt" } }
     from(rootProject.file("LICENSES/Apache-2.0.txt")) { rename { "Apache-2.0.txt" } }
@@ -146,6 +140,7 @@ val compileTimerProbeTest by tasks.registering(Exec::class) {
     description = "Compiles the host C test for the timer child probe protocol."
     val out = timerProbeTestDir.map { it.file("timer_probe_test") }
     inputs.file("src/test/c/timer_probe_test.c")
+    inputs.file("src/main/cpp/timer_probe.c")
     inputs.file("src/main/cpp/timer_probe.h")
     outputs.file(out)
     doFirst {
@@ -156,6 +151,7 @@ val compileTimerProbeTest by tasks.registering(Exec::class) {
         "-O2", "-std=gnu11", "-Wall", "-Wextra",
         "-I", "src/main/cpp",
         "src/test/c/timer_probe_test.c",
+        "src/main/cpp/timer_probe.c",
         "-o", out.get().asFile.path,
     )
 }
@@ -170,6 +166,13 @@ val testTimerProbe by tasks.registering(Exec::class) {
 // this dependency, because the unit test tasks already depend on preBuild.
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     dependsOn("testReleaseUnitTest")
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (releaseStore == null) {
+            throw GradleException("release.storeFile is required for release builds")
+        }
+    }
 }
 
 tasks.named("preBuild").configure {

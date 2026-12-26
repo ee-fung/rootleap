@@ -41,7 +41,7 @@ public final class RootingTest {
                 "rm -f /data/local/tmp/ksud /data/local/tmp/ksud_path",
                 WRITE_MANAGER,
                 "printf '%s\\n' /data/local/tmp/rootleap-mgr > /data/local/tmp/rootleap-mgr_path",
-                ": > /data/local/tmp/rootleap.done",
+                "rm -f /data/local/tmp/rootleap.done",
                 EXPLOIT,
                 WAIT,
                 "su -c id",

@@ -26,6 +26,7 @@ public final class Rooting {
     }
 
     public interface Sink {
+        /** Receives one line at a time; callbacks never overlap, and stream order is unspecified. */
         void line(String text);
     }
 
@@ -39,9 +40,7 @@ public final class Rooting {
     private static final String TIMER = DIR + "/timer";
     private static final String KSUD = DIR + "/rootleap-mgr";
     private static final String KSUD_PATH = DIR + "/rootleap-mgr_path";
-    // Older builds left the payload under these names, which Duck Detector
-    // flags as a temp-root artifact; remove them before staging the new one.
-    private static final String[] LEGACY_STAGING = {DIR + "/ksud", DIR + "/ksud_path"};
+    private static final String[] LEGACY_V1_STAGING = {DIR + "/ksud", DIR + "/ksud_path"};
     private static final String DONE = DIR + "/rootleap.done";
     private static final String TIMER_RUNNING = "rootleap-timer-running";
     // Shizuku kills only the shell it started when the app process dies, so the
@@ -97,13 +96,13 @@ public final class Rooting {
             }
             listener.log("[run] push ksud");
             push(ksud, KSUD, listener);
-            shell.exec("rm -f " + String.join(" ", LEGACY_STAGING), null, null);
+            cleanupLegacyStaging();
             listener.log("[run] write su_manager_pkg");
             write(DIR + "/su_manager_pkg", DeviceStatus.MANAGER_PACKAGE);
             listener.log("[run] write ksud_path");
             write(KSUD_PATH, KSUD);
             listener.log("[run] reset completion marker");
-            require(shell.exec(": > " + DONE, null, null), "reset " + DONE);
+            require(shell.exec("rm -f " + DONE, null, null), "reset " + DONE);
             listener.log("[run] exploit");
             shell.start(RUN, listener::log);
             if (shell.exec(WAIT, null, listener::log) != 0) {
@@ -134,6 +133,10 @@ public final class Rooting {
         require(shell.exec("cat > " + path + " && chmod 755 " + path, bytes, listener::log), "push " + path);
     }
 
+    private void cleanupLegacyStaging() throws IOException {
+        shell.exec("rm -f " + String.join(" ", LEGACY_V1_STAGING), null, null);
+    }
+
     private void write(String path, String text) throws IOException {
         require(shell.exec("printf '%s\\n' " + text + " > " + path, null, null), "write " + path);
     }
@@ -149,7 +152,6 @@ public final class Rooting {
     }
 
     private static String capture(Shell shell, String command) {
-        // Standard output and standard error arrive on two threads.
         StringBuffer text = new StringBuffer();
         try {
             shell.exec(command, null, line -> {

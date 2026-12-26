@@ -7,8 +7,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ScrollView;
@@ -21,9 +19,6 @@ import com.eefung.rootleap.rooting.android.AndroidEnvironment;
 import com.eefung.rootleap.rooting.android.ShizukuShell;
 
 import java.io.File;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
 import rikka.shizuku.Shizuku;
 
@@ -31,21 +26,7 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
 
     private static final int REQUEST_PERMISSION = 1;
 
-    // A run outlives the screen that started it: a rotation recreates the
-    // activity while the exploit keeps going, so the worker, the in-flight flag
-    // and the log text belong to the process.
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final StringBuffer logText = new StringBuffer();
-    private static volatile boolean busy;
-    // The loaded module belongs to the device, so a new screen must not forget it.
-    private static volatile boolean rootReady;
-    // A timer process still alive from this or an earlier app process. A new
-    // process has not asked the device yet, so it assumes one is there until
-    // the first probe answers.
-    private static volatile boolean exploitAlive = true;
-    // Only ever read and written on the main thread.
-    private static MainActivity live;
+    private static final RunState state = new RunState();
 
     private final ShizukuShell shell = new ShizukuShell();
 
@@ -84,7 +65,6 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         bindViews();
-        live = this;
         renderLog();
         environment = new AndroidEnvironment(this);
         rooting = new Rooting(shell, environment);
@@ -114,7 +94,7 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
         grantButton.setOnClickListener(v -> requestShizuku());
         shizukuButton.setOnClickListener(v -> openPackage("moe.shizuku.privileged.api"));
         runButton.setOnClickListener(v -> {
-            if (rootReady) {
+            if (state.rootReady()) {
                 openPackage(DeviceStatus.MANAGER_PACKAGE);
             } else {
                 confirmRun();
@@ -124,9 +104,22 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        state.attach(this);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        renderLog();
         refresh();
+    }
+
+    @Override
+    protected void onStop() {
+        state.detach(this);
+        super.onStop();
     }
 
     @Override
@@ -134,9 +127,6 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
         Shizuku.removeRequestPermissionResultListener(this);
         Shizuku.removeBinderReceivedListener(binderReceived);
         Shizuku.removeBinderDeadListener(binderDead);
-        if (live == this) {
-            live = null;
-        }
         super.onDestroy();
     }
 
@@ -146,6 +136,12 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
     }
 
     private void refresh() {
+        if (renderStatus()) {
+            probe(null);
+        }
+    }
+
+    private boolean renderStatus() {
         DeviceStatus status = environment.readStatus();
         boolean shellAvailable = ShizukuShell.available();
 
@@ -165,16 +161,15 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
 
         grantButton.setVisibility(shellAvailable ? View.GONE : View.VISIBLE);
         shizukuButton.setVisibility(shellAvailable ? View.GONE : View.VISIBLE);
-        if (busy) {
-            // A run that started on an earlier screen still owns the buttons.
+        if (state.busy()) {
             runButton.setEnabled(false);
             checkButton.setVisibility(View.GONE);
             stateText.setText(R.string.state_running);
-            return;
+            return false;
         }
-        // Run waits for the device: it opens the manager with root, or starts
-        // nothing while an earlier run is still on the phone.
-        runButton.setEnabled(shellAvailable && status.ready() && (rootReady || !exploitAlive));
+        boolean rootReady = state.rootReady();
+        runButton.setEnabled(shellAvailable && status.ready()
+                && (rootReady || state.exploitState() == RunState.ExploitState.ABSENT));
 
         if (!status.deviceSupported) {
             stateText.setText(R.string.device_unsupported);
@@ -188,26 +183,34 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
         } else {
             stateText.setText(rootReady ? R.string.state_root_ready : R.string.shizuku_ready);
             runButton.setText(rootReady ? R.string.action_open_manager : R.string.action_run);
-            probe(null);
+            return true;
         }
+        return false;
     }
 
-    /** Asks the device what an earlier run left behind, which no screen can know by itself. */
     private void probe(String failure) {
-        worker.execute(() -> {
+        state.execute(() -> {
             boolean loaded = Rooting.moduleLoaded(shell);
             boolean running = Rooting.exploitRunning(shell);
-            onScreen(screen -> screen.probed(loaded, running, failure));
+            state.onMain(() -> {
+                if (state.busy()) {
+                    return;
+                }
+                state.setRootReady(loaded);
+                state.setExploitState(running
+                        ? RunState.ExploitState.ALIVE
+                        : RunState.ExploitState.ABSENT);
+                MainActivity current = state.screen();
+                if (current != null) {
+                    current.probed(failure);
+                }
+            });
         });
     }
 
-    private void probed(boolean loaded, boolean running, String failure) {
-        if (busy) {
-            // The probe was queued before a run started; that run reports its own result.
-            return;
-        }
-        exploitAlive = running;
-        rootReady = loaded;
+    private void probed(String failure) {
+        boolean loaded = state.rootReady();
+        boolean running = state.exploitState() == RunState.ExploitState.ALIVE;
         if (loaded) {
             stateText.setText(R.string.state_root_ready);
             runButton.setText(R.string.action_open_manager);
@@ -216,7 +219,6 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
         }
         runButton.setText(R.string.action_run);
         if (running) {
-            // A failed run names its own cause; a run from another process is anonymous.
             stateText.setText(failure != null
                     ? getString(R.string.state_failed_restart, failure)
                     : getString(R.string.state_previous_run));
@@ -251,17 +253,19 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
     }
 
     private void startRun() {
-        if (busy || exploitAlive) {
+        if (state.busy() || state.exploitState() != RunState.ExploitState.ABSENT) {
             return;
         }
-        busy = true;
+        state.setBusy(true);
         RunLog log = RunLog.session(logDir, "run");
         runButton.setEnabled(false);
         stateText.setText(R.string.state_running);
-        logText.setLength(0);
+        state.clearLog();
         renderLog();
         appendLog(log, sessionHeader("run"));
-        worker.execute(() -> {
+        state.execute(() -> {
+            boolean[] ok = {false};
+            String[] detail = {"run aborted"};
             try {
                 rooting.run(new Rooting.Listener() {
                     @Override
@@ -270,75 +274,69 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
                     }
 
                     @Override
-                    public void finished(boolean ok, String detail) {
-                        appendLog(log, "[run] finished ok=" + ok + " detail=" + detail);
-                        onScreen(screen -> screen.runFinished(ok, detail));
+                    public void finished(boolean success, String message) {
+                        ok[0] = success;
+                        detail[0] = message;
                     }
                 });
             } finally {
-                busy = false;
+                boolean result = ok[0];
+                String message = detail[0];
+                appendLog(log, "[run] finished ok=" + result + " detail=" + message);
+                state.onMain(() -> {
+                    state.setBusy(false);
+                    if (result) {
+                        state.setRootReady(true);
+                    }
+                    MainActivity current = state.screen();
+                    if (current != null) {
+                        current.runFinished(result, message);
+                    }
+                });
             }
         });
     }
 
     private void runFinished(boolean ok, String detail) {
         if (ok) {
-            rootReady = true;
             stateText.setText(R.string.state_root_ready);
             runButton.setText(R.string.action_open_manager);
             runButton.setEnabled(true);
             openPackage(DeviceStatus.MANAGER_PACKAGE);
             probe(null);
         } else {
-            // The buttons wait for the probe: a failed run may have left its timer parked.
             probe(detail);
         }
     }
 
     private void checkFinished(String detail) {
-        // Not refresh(): the worker clears busy right after this runs, so refresh()
-        // could take its busy branch and leave Run disabled until the next resume.
-        runButton.setEnabled(ShizukuShell.available() && environment.readStatus().ready());
+        renderStatus();
         stateText.setText(getString(R.string.state_check_done, detail));
     }
 
-    // A rotation replaces the screen while a run keeps going, so a result goes to
-    // whichever screen is showing when it is delivered.
-    private static void onScreen(Consumer<MainActivity> work) {
-        main.post(() -> {
-            MainActivity current = live;
-            if (current != null) {
-                work.accept(current);
-            }
-        });
-    }
-
-    // A stalled process may never run the posted UI work, so the file write must
-    // not wait for it.
     private void appendLog(RunLog log, String line) {
         log.line(line);
-        logText.append(line).append('\n');
-        if (logText.length() > 200_000) {
-            logText.delete(0, logText.length() - 200_000);
-        }
-        onScreen(MainActivity::renderLog);
+        state.appendLog(line);
+        state.onScreen(MainActivity::renderLog);
     }
 
     private void renderLog() {
-        logView.setText(logText.toString());
+        logView.setText(state.logText());
         logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private void startCheck() {
-        if (busy || exploitAlive) {
+        if (state.busy() || state.exploitState() != RunState.ExploitState.ABSENT) {
             return;
         }
-        busy = true;
+        state.setBusy(true);
         RunLog log = RunLog.session(logDir, "check");
         runButton.setEnabled(false);
         checkButton.setVisibility(View.GONE);
         appendLog(log, sessionHeader("check"));
-        worker.execute(() -> {
+        state.execute(() -> {
+            boolean[] ok = {false};
+            String[] detail = {"check aborted"};
             try {
                 rooting.check(new Rooting.Listener() {
                     @Override
@@ -347,13 +345,22 @@ public final class MainActivity extends Activity implements Shizuku.OnRequestPer
                     }
 
                     @Override
-                    public void finished(boolean ok, String detail) {
-                        appendLog(log, "[check] finished ok=" + ok + " detail=" + detail);
-                        onScreen(screen -> screen.checkFinished(detail));
+                    public void finished(boolean success, String message) {
+                        ok[0] = success;
+                        detail[0] = message;
                     }
                 });
             } finally {
-                busy = false;
+                boolean result = ok[0];
+                String message = detail[0];
+                appendLog(log, "[check] finished ok=" + result + " detail=" + message);
+                state.onMain(() -> {
+                    state.setBusy(false);
+                    MainActivity current = state.screen();
+                    if (current != null) {
+                        current.checkFinished(message);
+                    }
+                });
             }
         });
     }

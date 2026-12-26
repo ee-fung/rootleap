@@ -1,8 +1,3 @@
-/*
- * Host test for the child credential probe protocol and the fake-cred
- * repair loop.  No device, kernel or timer is touched: the child side is a
- * pipe prefilled with replies, and the plant is a scripted callback.
- */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -14,13 +9,13 @@ static int g_checks;
 static int g_failures;
 static long g_now;
 
-static long now_ms(void)
+long now_ms(void)
 {
     g_now += 10000;
     return g_now;
 }
 
-static void logf(const char *fmt, ...)
+void log_msg(const char *fmt, ...)
 {
     (void)fmt;
 }
@@ -102,7 +97,7 @@ static void test_probe_happy_path(void)
     CHECK(probe_child(go[1], st[0], &uid, &euid) == 0);
     CHECK(uid == 7);
     CHECK(euid == -119);
-    CHECK(read(go[0], &ch, 1) == 1 && ch == 'Q');
+    CHECK(read(go[0], &ch, 1) == 1 && ch == CHILD_WAKE_PROBE);
     close_pipes(go, st);
 }
 
@@ -148,7 +143,7 @@ static void test_fix_uid_retries_until_zero(void)
     set_results(2, PROBE_PLANT_OK);
     queue_probe(st[1], -118, 0);
     queue_probe(st[1], 0, 0);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == 0);
     CHECK(g_calls == 2);
     CHECK(count_go_bytes(go[0]) == 2);
@@ -163,7 +158,7 @@ static void test_fix_euid_retries_until_zero(void)
     set_results(2, PROBE_PLANT_OK);
     queue_probe(st[1], 0, -119);
     queue_probe(st[1], 0, 0);
-    CHECK(fix_fake_field(go[1], st[0], 0, 1, "fake_euid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_EUID, "fake_euid", NULL,
                          scripted_plant) == 0);
     CHECK(g_calls == 2);
     close_pipes(go, st);
@@ -178,7 +173,7 @@ static void test_fix_field_caps_silent_misses_at_four_plants(void)
     set_results(4, PROBE_PLANT_OK);
     for (int i = 0; i < 4; i++)
         queue_probe(st[1], -118, 0);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == -1);
     CHECK(g_calls == 4);
     CHECK(count_go_bytes(go[0]) == 4);
@@ -191,7 +186,7 @@ static void test_fix_field_counts_retryable_failures_in_budget(void)
 
     make_pipes(go, st);
     set_results(4, PROBE_PLANT_RETRY);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == -1);
     CHECK(g_calls == 4);
     close_pipes(go, st);
@@ -208,7 +203,7 @@ static void test_fix_field_shares_budget_between_miss_and_retry(void)
     g_results[2] = PROBE_PLANT_OK;
     queue_probe(st[1], -118, 0);
     queue_probe(st[1], 0, 0);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == 0);
     CHECK(g_calls == 3);
     close_pipes(go, st);
@@ -220,7 +215,7 @@ static void test_fix_field_stops_on_non_retryable_failure(void)
 
     make_pipes(go, st);
     set_results(4, PROBE_PLANT_FAIL);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == -1);
     CHECK(g_calls == 1);
     close_pipes(go, st);
@@ -233,7 +228,7 @@ static void test_fix_field_probe_failure_stops(void)
     make_pipes(go, st);
     close(st[1]);
     set_results(4, PROBE_PLANT_OK);
-    CHECK(fix_fake_field(go[1], st[0], 0, 0, "fake_uid", NULL,
+    CHECK(fix_fake_field(go[1], st[0], 0, PROBE_FIELD_UID, "fake_uid", NULL,
                          scripted_plant) == -1);
     CHECK(g_calls == 1);
     close(go[0]);

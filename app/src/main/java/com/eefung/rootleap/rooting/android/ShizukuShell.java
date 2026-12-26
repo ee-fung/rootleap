@@ -4,6 +4,7 @@ import android.content.pm.PackageManager;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
+import android.util.Log;
 
 import com.eefung.rootleap.rooting.Rooting;
 
@@ -13,6 +14,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuService;
@@ -30,6 +33,10 @@ import rikka.shizuku.ShizukuBinderWrapper;
  */
 public final class ShizukuShell implements Rooting.Shell {
 
+    private static final String TAG = "Rootleap";
+
+    private final Object sinkLock = new Object();
+
     public ShizukuShell() {
     }
 
@@ -45,10 +52,13 @@ public final class ShizukuShell implements Rooting.Shell {
     @Override
     public int exec(String command, byte[] stdin, Rooting.Sink sink) throws IOException {
         Process process = new RemoteProcess(launch(command));
-        Thread output = pump(process.getInputStream(), sink);
-        Thread errors = pump(process.getErrorStream(), sink);
+        AtomicReference<IOException> streamFailure = new AtomicReference<>();
+        Consumer<IOException> collectFailure = error -> streamFailure.compareAndSet(null, error);
+        Thread output = pump(process.getInputStream(), sink, collectFailure);
+        Thread errors = pump(process.getErrorStream(), sink, collectFailure);
         output.start();
         errors.start();
+        AtomicReference<IOException> feederFailure = new AtomicReference<>();
         Thread feeder = null;
         if (stdin != null) {
             byte[] bytes = stdin;
@@ -56,8 +66,8 @@ public final class ShizukuShell implements Rooting.Shell {
                 try (OutputStream toProcess = process.getOutputStream()) {
                     toProcess.write(bytes);
                     toProcess.flush();
-                } catch (IOException ignored) {
-                    // The shell may exit without reading; its exit code is the answer.
+                } catch (IOException error) {
+                    feederFailure.compareAndSet(null, error);
                 }
             }, "rootleap-stdin");
             feeder.start();
@@ -76,14 +86,22 @@ public final class ShizukuShell implements Rooting.Shell {
         join(output);
         join(errors);
         join(feeder);
+        IOException failure = feederFailure.get();
+        if (failure == null) {
+            failure = streamFailure.get();
+        }
+        if (failure != null && exit == 0) {
+            throw failure;
+        }
         return exit;
     }
 
     @Override
     public void start(String command, Rooting.Sink sink) throws IOException {
         Process process = new RemoteProcess(launch(command));
-        Thread output = pump(process.getInputStream(), sink);
-        Thread errors = pump(process.getErrorStream(), sink);
+        Consumer<IOException> logFailure = error -> Log.w(TAG, "shizuku output stream failed", error);
+        Thread output = pump(process.getInputStream(), sink, logFailure);
+        Thread errors = pump(process.getErrorStream(), sink, logFailure);
         output.start();
         errors.start();
         closeQuietly(process.getOutputStream());
@@ -114,18 +132,20 @@ public final class ShizukuShell implements Rooting.Shell {
         return IShizukuService.Stub.asInterface(new ShizukuBinderWrapper(binder));
     }
 
-    private static Thread pump(InputStream from, Rooting.Sink sink) {
+    private Thread pump(InputStream from, Rooting.Sink sink, Consumer<IOException> onFailure) {
         Thread thread = new Thread(() -> {
             try (BufferedReader reader =
                          new BufferedReader(new InputStreamReader(from, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (sink != null) {
-                        sink.line(line);
+                        synchronized (sinkLock) {
+                            sink.line(line);
+                        }
                     }
                 }
-            } catch (IOException ignored) {
-                // A closed stream ends this thread; the exit code is the answer.
+            } catch (IOException error) {
+                onFailure.accept(error);
             }
         }, "rootleap-output");
         thread.setDaemon(true);
