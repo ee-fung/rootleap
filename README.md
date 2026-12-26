@@ -1,6 +1,8 @@
-# Rootleap
+<p align="center">
+  <img alt="Rootleap 社交预览图" src="https://github.com/ee-fung/rootleap/releases/download/v0.1.0/social-preview.png">
+</p>
 
-![Rootleap 社交预览图](https://github.com/ee-fung/rootleap/releases/download/v0.1.0/social-preview.png)
+<h1 align="center">Rootleap</h1>
 
 在iQOO Z9 Turbo上获取临时root并转接KernelSU管理器。
 
