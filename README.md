@@ -4,7 +4,7 @@
 
 <h1 align="center">Rootleap</h1>
 
-面向vivo PD2352的临时root应用，通过Shizuku在uid 2000下运行CVE-2026-98260利用程序。
+临时root应用。
 
 ## 支持状态
 
